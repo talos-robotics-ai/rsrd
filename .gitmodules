@@ -6,7 +6,7 @@
 	url = https://github.com/kerrj/RAFT-Stereo.git
 [submodule "dependencies/dig"]
 	path = dependencies/dig
-	url = https://github.com/uynitsuj/dig.git
+	url = https://github.com/talos-robotics-ai/dig.git
 [submodule "dependencies/jaxmp"]
 	path = dependencies/jaxmp
 	url = https://github.com/uynitsuj/jaxmp.git
@@ -15,7 +15,7 @@
 	url = https://github.com/chungmin99/jaxls.git
 [submodule "dependencies/garfield"]
 	path = dependencies/garfield
-	url = https://github.com/uynitsuj/garfield.git
+	url = https://github.com/talos-robotics-ai/garfield.git
 [submodule "dependencies/hamer"]
 	path = dependencies/hamer
 	url = https://github.com/geopavlakos/hamer.git
