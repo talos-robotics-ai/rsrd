@@ -42,6 +42,7 @@ from rsrd.extras.cam_helpers import (
 from rsrd.robot.graspable_obj import GraspableObject
 from rsrd.extras.viser_rsrd import ViserRSRD
 from rsrd.util.frame_detectors import Hand2DDetector, Hand3DDetector, MonoDepthEstimator
+from rsrd.util.export_demo_info import export_demo_info as export_demo_info_to_files
 
 torch.set_float32_matmul_precision("high")
 
@@ -62,6 +63,7 @@ def main(
     hand_mode: Literal["single", "bimanual"] = "bimanual",
     camera_intr_type: CameraIntr = IPhoneIntr(),
     save_hand: bool = True,
+    export_demo_info: bool = False,
     plot_hands: bool = False, # Currently buggy for multi-rigid obj? Or maybe hand detection is suboptimal
     ):
     """Track objects in video using RSRD.
@@ -152,6 +154,25 @@ def main(
     optimizer.load_tracks(track_data_path)
     
     optimizer.detect_motion_phases()
+
+    if export_demo_info:
+        export_dir = output_dir / "track_export"
+        video_fps = video.get(cv2.CAP_PROP_FPS)
+        export_metadata = {
+            "source_video": str(video_path),
+            "track_dir": str(output_dir),
+            "video_fps": None if video_fps == 0 else float(video_fps),
+            "camera_intrinsics": {
+                "name": camera_intr_type.name,
+                "fx": camera_intr_type.fx,
+                "fy": camera_intr_type.fy,
+                "cx": camera_intr_type.cx,
+                "cy": camera_intr_type.cy,
+                "width": camera_intr_type.width,
+                "height": camera_intr_type.height,
+            },
+        }
+        export_demo_info_to_files(optimizer, export_dir, extra_metadata=export_metadata)
     
     # Load camera and hands info, in the object frame.
     assert optimizer.T_objreg_objinit is not None
