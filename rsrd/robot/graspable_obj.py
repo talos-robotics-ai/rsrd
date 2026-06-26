@@ -312,7 +312,7 @@ class GraspablePart:
         )
 
         # Simplify the mesh.
-        _mesh = _mesh.simplify_quadric_decimation(150)  # This affects speed by a lot!
+        _mesh = _mesh.simplify_quadric_decimation(face_count=150)  # This affects speed by a lot!
 
         # Correct normals are important for grasp sampling!
         try:
@@ -382,4 +382,3 @@ class GraspablePart:
             ).wxyz_xyz.reshape(-1, 7)
         )
         return T_grasp_part
-
