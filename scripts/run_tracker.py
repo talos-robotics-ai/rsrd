@@ -65,6 +65,7 @@ def main(
     save_hand: bool = True,
     export_demo_info: bool = False,
     plot_hands: bool = False, # Currently buggy for multi-rigid obj? Or maybe hand detection is suboptimal
+    gpu_memory_fraction: Optional[float] = None,
     ):
     """Track objects in video using RSRD.
 
@@ -72,6 +73,11 @@ def main(
     the tracker will load using the cached data + paths and skip tracking.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
+
+    if gpu_memory_fraction is not None:
+        assert 0.0 < gpu_memory_fraction <= 1.0, "gpu_memory_fraction must be in (0, 1]."
+        if torch.cuda.is_available():
+            torch.cuda.set_per_process_memory_fraction(gpu_memory_fraction)
 
     # Save the paths to the cache file.
     if (output_dir / "cache_info.json").exists():
@@ -224,6 +230,15 @@ def main(
     logger.info("Performing analytical grasp sampling & scoring via finger proximity...")
     
     meshes = []
+
+    def has_hand_detections() -> bool:
+        if optimizer.hands_info is None:
+            return False
+        for l_hand, r_hand in optimizer.hands_info.values():
+            for hand in (l_hand, r_hand):
+                if hand is not None and hand["keypoints_3d"].shape[0] > 0:
+                    return True
+        return False
     
     def sample_grasps(optimizer):
         nonlocal meshes
@@ -302,8 +317,14 @@ def main(
                         )
                             
     
-    sample_grasps(optimizer)
-    regen_grasps.disabled = False
+    if has_hand_detections():
+        sample_grasps(optimizer)
+        regen_grasps.disabled = False
+    else:
+        logger.warning(
+            "Skipping analytical grasp sampling because no hand detections are available. "
+            "Run the tracker with --save-hand to enable finger-proximity grasp scoring."
+        )
     
     @regen_grasps.on_click
     def _(event: viser.GuiEvent):
@@ -402,11 +423,17 @@ def track_and_save_motion(
         obs = optimizer.create_observation_from_rgb_and_camera(rgb, camera)
         optimizer.add_observation(obs)
         optimizer.fit([frame_id], 50)
-        # if num_frames > 100:
-        #     obs.clear_cache() # Clear the cache to save memory (can overflow on very long videos)
+
+        # Keep long clips from retaining per-frame depth/DINO/hand-mask tensors
+        # on the GPU. Without this, tracking can OOM even when optimizing one
+        # frame at a time.
+        obs.clear_cache()
+
         if frame_id % 20 == 0:
             import gc
             gc.collect()
+            torch.cuda.empty_cache()
+            optimizer.save_tracks(track_data_path)
             
         if save_hand:
             optimizer.detect_hands(frame_id)

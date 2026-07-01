@@ -540,11 +540,11 @@ class RigidGroupOptimizer:
             return None, None, torch.cat([torch.stack([y.median() for y in ys]).unsqueeze(0), torch.stack([x.median() for x in xs]).unsqueeze(0)]).T
         
     def _loss_impl(self, frame: Frame, use_depth: bool, use_rgb: bool, use_atap: bool, obj_id: int = None):
-        loss = torch.Tensor([0.0]).cuda()
         outputs = (cast(
             dict[str, torch.Tensor],
             self.dig_model.get_outputs(frame.camera)#, obj_id=obj_id)
         ))
+        loss = outputs["accumulation"].new_tensor(0.0)
         assert "accumulation" in outputs, outputs.keys()
         with torch.no_grad():
             object_mask = outputs["accumulation"] > self.config.mask_threshold
@@ -625,6 +625,7 @@ class RigidGroupOptimizer:
         object_mask: torch.Tensor,
         n_samples_for_ranking: int = 20000,
     ) -> torch.Tensor:
+        device = outputs["depth"].device
         if frame.has_metric_depth:
             physical_depth = outputs["depth"] / self.dataset_scale
 
@@ -636,6 +637,8 @@ class RigidGroupOptimizer:
             pix_loss = pix_loss[
                 valids & (pix_loss < self.config.depth_ignore_threshold**2)
             ]
+            if pix_loss.numel() == 0:
+                return outputs["depth"].new_tensor(0.0)
             return pix_loss.mean()
 
         # Otherwise, we're using disparity.
@@ -644,7 +647,7 @@ class RigidGroupOptimizer:
         object_mask = object_mask & (~frame_depth.isnan())
         object_mask = kornia.morphology.erosion(
             object_mask.squeeze().unsqueeze(0).unsqueeze(0).float(),
-            torch.ones((self.config.rank_loss_erode, self.config.rank_loss_erode), device='cuda')
+            torch.ones((self.config.rank_loss_erode, self.config.rank_loss_erode), device=device)
         ).squeeze().bool()
         if frame.hand_mask is not None:
             object_mask = object_mask & frame.hand_mask
@@ -652,7 +655,7 @@ class RigidGroupOptimizer:
 
         if len(valid_ids[0]) > 0:
             rand_samples = torch.randint(
-                0, valid_ids[0].shape[0], (n_samples_for_ranking,), device="cuda"
+                0, valid_ids[0].shape[0], (n_samples_for_ranking,), device=device
             )
             rand_samples = (
                 valid_ids[0][rand_samples],
@@ -663,7 +666,7 @@ class RigidGroupOptimizer:
             rank_loss = depth_ranking_loss(rend_samples, mono_samples)
             return self.config.rank_loss_mult*rank_loss
 
-        return torch.Tensor([0.0])
+        return outputs["depth"].new_tensor(0.0)
 
     def apply_to_model(self, obj_delta, part_deltas):
         """
